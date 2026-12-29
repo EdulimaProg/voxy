@@ -1,9 +1,13 @@
 name: check-does-build
 
 on: [ push ]
+
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout sources
@@ -19,7 +23,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: "**/.gradle/loom-cache"
-          key: "${{ runner.os }}-gradle-${{ hashFiles('**/libs.versions.*', '**/*.gradle*', '**/gradle-wrapper.properties') }}"
+          key: "${{ runner.os }}-gradle-${{ hashFiles('**/libs.versions.*', '**/*.gradle*', '**/gradle-wrapper.properties', '**/gradle.properties') }}"
           restore-keys: "${{ runner.os }}-gradle-"
 
       - name: Setup Gradle
@@ -30,3 +34,22 @@ jobs:
 
       - name: Gradle build
         run: ./gradlew -I init.gradle build
+
+      - name: Verify Minecraft 26.4.1 JAR metadata
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          jars = sorted(Path("build/libs").glob("voxy-*.jar"))
+          assert len(jars) == 1, f"Expected exactly one Voxy JAR, found: {jars}"
+          with ZipFile(jars[0]) as jar:
+              metadata = json.loads(jar.read("fabric.mod.json"))
+              assert metadata["id"] == "voxy", metadata["id"]
+              assert metadata["version"] == "0.2.21-beta+mc26.4.1", metadata["version"]
+              assert set(metadata["depends"]["minecraft"]) == {">=26.4.1- <=26.4.1", "~26.4.1"}, metadata["depends"]["minecraft"]
+              assert "me/cortex/voxy/client/VoxyClient.class" in jar.namelist()
+              assert "voxy.accesswidener" in jar.namelist()
+          print(f"Validated {jars[0].name}: {metadata['version']} for Minecraft {metadata['depends']['minecraft']}")
+          PY
